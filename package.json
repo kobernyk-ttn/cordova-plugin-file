@@ -1,6 +1,6 @@
 {
   "name": "cordova-plugin-file",
-  "version": "6.0.2+ttn.3",
+  "version": "6.0.2+ttn.4",
   "description": "Cordova File Plugin (TTN fork of apache/cordova-plugin-file 6.0.2, see FORK.md)",
   "types": "./types/index.d.ts",
   "cordova": {

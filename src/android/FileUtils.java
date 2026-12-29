@@ -159,19 +159,8 @@ public class FileUtils extends CordovaPlugin {
     }
 
     private static void prepareRoots(Context context) {
-        File data = dataRoot(context);
-        data.mkdirs();
-        File[] legacy = context.getFilesDir().listFiles();
-        if (legacy != null) {
-            for (File file : legacy) {
-                File target = new File(data, file.getName());
-                if (file.isFile() && file.getName().endsWith(".txt") && !target.exists()) {
-                    file.renameTo(target);
-                }
-            }
-        }
+        dataRoot(context).mkdirs();
         deleteFiles(documentsRoot(context), System.currentTimeMillis() - DOCUMENT_LIFETIME_MS);
-        deleteFiles(context.getExternalFilesDir(null), Long.MAX_VALUE);
     }
 
     private static void deleteFiles(File dir, long modifiedBefore) {

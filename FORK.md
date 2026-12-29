@@ -27,11 +27,13 @@ Android, since `6.0.2+ttn.3`
 
 - The `temporary` filesystem is rooted at `cache/cdvfile-temp`, not at the whole cache directory.
 - The `files` filesystem and `cordova.file.dataDirectory` are `files/cdvfile-data`, not the whole
-  `files` directory, where libraries keep their own state. At start, `*.txt` files lying directly in
-  `files` are moved there once, so values an earlier version stored stay readable.
+  `files` directory, where libraries keep their own state. Nothing is moved there from `files`
+  (since `6.0.2+ttn.4`): values an earlier version stored directly in `files` are not readable.
 - The `files-external` filesystem and `cordova.file.externalDataDirectory` are the app-private
   `files/cdvfile-documents`: nothing is written to shared storage. At start, files there older than
-  24 hours are deleted, and so is every file lying directly in the old external files directory.
+  24 hours are deleted. The old external files directory is left as it is (since `6.0.2+ttn.4`): the
+  plugin neither reads nor clears it, so documents an earlier version saved there stay until the
+  user or an uninstall removes them.
 - The `content` filesystem is not registered: `content://…` and `cdvfile://localhost/content/…` do
   not resolve (`ENCODING_ERR`).
 - `remapUri` builds the `file:` URI with `Uri.fromFile` from the already contained path.
