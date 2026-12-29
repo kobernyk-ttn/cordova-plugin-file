@@ -148,17 +148,55 @@ public class FileUtils extends CordovaPlugin {
         }
     }
 
+    private static final long DOCUMENT_LIFETIME_MS = 24L * 60 * 60 * 1000;
+
+    private static File dataRoot(Context context) {
+        return new File(context.getFilesDir(), "cdvfile-data");
+    }
+
+    private static File documentsRoot(Context context) {
+        return new File(context.getFilesDir(), "cdvfile-documents");
+    }
+
+    private static void prepareRoots(Context context) {
+        File data = dataRoot(context);
+        data.mkdirs();
+        File[] legacy = context.getFilesDir().listFiles();
+        if (legacy != null) {
+            for (File file : legacy) {
+                File target = new File(data, file.getName());
+                if (file.isFile() && file.getName().endsWith(".txt") && !target.exists()) {
+                    file.renameTo(target);
+                }
+            }
+        }
+        deleteFiles(documentsRoot(context), System.currentTimeMillis() - DOCUMENT_LIFETIME_MS);
+        deleteFiles(context.getExternalFilesDir(null), Long.MAX_VALUE);
+    }
+
+    private static void deleteFiles(File dir, long modifiedBefore) {
+        File[] files = dir == null ? null : dir.listFiles();
+        if (files == null) {
+            return;
+        }
+        for (File file : files) {
+            if (file.isFile() && file.lastModified() < modifiedBefore) {
+                file.delete();
+            }
+        }
+    }
+
     protected HashMap<String, String> getAvailableFileSystems(Activity activity) {
         Context context = activity.getApplicationContext();
         HashMap<String, String> availableFileSystems = new HashMap<String,String>();
 
-        availableFileSystems.put("files", context.getFilesDir().getAbsolutePath());
+        availableFileSystems.put("files", dataRoot(context).getAbsolutePath());
+        availableFileSystems.put("files-external", documentsRoot(context).getAbsolutePath());
         availableFileSystems.put("documents", new File(context.getFilesDir(), "Documents").getAbsolutePath());
         availableFileSystems.put("cache", context.getCacheDir().getAbsolutePath());
         availableFileSystems.put("root", "/");
         if (Environment.getExternalStorageState().equals(Environment.MEDIA_MOUNTED)) {
           try {
-            availableFileSystems.put("files-external", context.getExternalFilesDir(null).getAbsolutePath());
             availableFileSystems.put("sdcard", Environment.getExternalStorageDirectory().getAbsolutePath());
             availableFileSystems.put("cache-external", context.getExternalCacheDir().getAbsolutePath());
           }
@@ -184,7 +222,7 @@ public class FileUtils extends CordovaPlugin {
 
         String location = preferences.getString("androidpersistentfilelocation", "internal");
 
-    	tempRoot = activity.getCacheDir().getAbsolutePath();
+    	tempRoot = new File(activity.getCacheDir(), "cdvfile-temp").getAbsolutePath();
     	if ("internal".equalsIgnoreCase(location)) {
     		persistentRoot = activity.getFilesDir().getAbsolutePath() + "/files/";
     		this.configured = true;
@@ -212,6 +250,7 @@ public class FileUtils extends CordovaPlugin {
             File persistentRootFile = new File(persistentRoot);
             tmpRootFile.mkdirs();
             persistentRootFile.mkdirs();
+            prepareRoots(activity.getApplicationContext());
 
     		// Register initial filesystems
     		// Note: The temporary and persistent filesystems need to be the first two
@@ -219,7 +258,6 @@ public class FileUtils extends CordovaPlugin {
     		// per spec.
     		this.registerFilesystem(new LocalFilesystem("temporary", webView.getContext(), webView.getResourceApi(), tmpRootFile));
     		this.registerFilesystem(new LocalFilesystem("persistent", webView.getContext(), webView.getResourceApi(), persistentRootFile));
-    		this.registerFilesystem(new ContentFilesystem(webView.getContext(), webView.getResourceApi()));
             this.registerFilesystem(new AssetFilesystem(webView.getContext().getAssets(), webView.getResourceApi()));
 
             registerExtraFileSystems(getExtraFileSystemsPreference(activity), getAvailableFileSystems(activity));
@@ -257,7 +295,7 @@ public class FileUtils extends CordovaPlugin {
         	}
         	String path = fs.filesystemPathForURL(inputURL);
         	if (path != null) {
-        		return Uri.parse("file://" + fs.filesystemPathForURL(inputURL));
+        		return Uri.fromFile(new File(path));
         	}
         	return null;
         } catch (IllegalArgumentException e) {
@@ -996,12 +1034,12 @@ public class FileUtils extends CordovaPlugin {
         JSONObject ret = new JSONObject();
         ret.put("applicationDirectory", "file:///android_asset/");
         ret.put("applicationStorageDirectory", toDirUrl(context.getFilesDir().getParentFile()));
-        ret.put("dataDirectory", toDirUrl(context.getFilesDir()));
+        ret.put("dataDirectory", toDirUrl(dataRoot(context)));
+        ret.put("externalDataDirectory", toDirUrl(documentsRoot(context)));
         ret.put("cacheDirectory", toDirUrl(context.getCacheDir()));
         if (Environment.getExternalStorageState().equals(Environment.MEDIA_MOUNTED)) {
           try {
             ret.put("externalApplicationStorageDirectory", toDirUrl(context.getExternalFilesDir(null).getParentFile()));
-            ret.put("externalDataDirectory", toDirUrl(context.getExternalFilesDir(null)));
             ret.put("externalCacheDirectory", toDirUrl(context.getExternalCacheDir()));
             ret.put("externalRootDirectory", toDirUrl(Environment.getExternalStorageDirectory()));
           }

@@ -23,6 +23,24 @@ Android (`src/android`)
   list) and `toNativeUri` (read, copy and move). The second does not go through the first.
 - `FileUtils.transferTo` converts a refusal the same way the other actions already do.
 
+Android, since `6.0.2+ttn.3`
+
+- The `temporary` filesystem is rooted at `cache/cdvfile-temp`, not at the whole cache directory.
+- The `files` filesystem and `cordova.file.dataDirectory` are `files/cdvfile-data`, not the whole
+  `files` directory, where libraries keep their own state. At start, `*.txt` files lying directly in
+  `files` are moved there once, so values an earlier version stored stay readable.
+- The `files-external` filesystem and `cordova.file.externalDataDirectory` are the app-private
+  `files/cdvfile-documents`: nothing is written to shared storage. At start, files there older than
+  24 hours are deleted, and so is every file lying directly in the old external files directory.
+- The `content` filesystem is not registered: `content://…` and `cdvfile://localhost/content/…` do
+  not resolve (`ENCODING_ERR`).
+- `remapUri` builds the `file:` URI with `Uri.fromFile` from the already contained path.
+- The rename shortcut in move is used only when the source is a local filesystem; any other source
+  is copied and then removed.
+- A write no longer sends `ACTION_MEDIA_SCANNER_SCAN_FILE`.
+- `plugin.xml` no longer declares `WRITE_EXTERNAL_STORAGE`. The application directories need no
+  permission; an app that registers a public external root has to declare it itself.
+
 iOS (`src/ios/CDVLocalFilesystem.m`)
 
 - `normalizePath:` has the same clamping.
@@ -46,4 +64,5 @@ The `osx`, `windows` and `browser` sources are untouched.
 - `testFileExists` / `testDirectoryExists` take raw paths and are unchanged; they only report existence.
 - On Android, listing a directory that holds a symbolic link pointing outside the root fails with
   `ENCODING_ERR`.
-- Not verified on a device on either platform.
+- Android: write, read, resolve and opening a written file were checked on an emulator (API 37) in a
+  debug build. iOS is not verified on a device.

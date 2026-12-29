@@ -32,12 +32,9 @@ import org.apache.cordova.CordovaResourceApi;
 import org.json.JSONException;
 import org.json.JSONObject;
 
-import android.os.Build;
-import android.os.Environment;
 import android.util.Base64;
 import android.net.Uri;
 import android.content.Context;
-import android.content.Intent;
 
 import java.nio.charset.Charset;
 
@@ -278,7 +275,7 @@ public class LocalFilesystem extends Filesystem {
 	}
 
     private void copyFile(Filesystem srcFs, LocalFilesystemURL srcURL, File destFile, boolean move) throws IOException, InvalidModificationException, NoModificationAllowedException {
-        if (move) {
+        if (move && srcFs instanceof LocalFilesystem) {
             String realSrcPath = srcFs.filesystemPathForURL(srcURL);
             if (realSrcPath != null) {
                 File srcFile = new File(realSrcPath);
@@ -298,7 +295,7 @@ public class LocalFilesystem extends Filesystem {
     }
 
     private void copyDirectory(Filesystem srcFs, LocalFilesystemURL srcURL, File dstDir, boolean move) throws IOException, NoModificationAllowedException, InvalidModificationException, FileExistsException {
-        if (move) {
+        if (move && srcFs instanceof LocalFilesystem) {
             String realSrcPath = srcFs.filesystemPathForURL(srcURL);
             if (realSrcPath != null) {
                 File srcDir = new File(realSrcPath);
@@ -420,9 +417,6 @@ public class LocalFilesystem extends Filesystem {
             	// Always close the output
             	out.close();
             }
-            if (isPublicDirectory(absolutePath)) {
-                broadcastNewFile(Uri.fromFile(new File(absolutePath)));
-            }
         }
         catch (NullPointerException e)
         {
@@ -434,29 +428,6 @@ public class LocalFilesystem extends Filesystem {
 
         return rawData.length;
 	}
-
-    private boolean isPublicDirectory(String absolutePath) {
-        // TODO: should expose a way to scan app's private files (maybe via a flag).
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
-            // Lollipop has a bug where SD cards are null.
-            for (File f : context.getExternalMediaDirs()) {
-                if(f != null && absolutePath.startsWith(f.getAbsolutePath())) {
-                    return true;
-                }
-            }
-        }
-
-        String extPath = Environment.getExternalStorageDirectory().getAbsolutePath();
-        return absolutePath.startsWith(extPath);
-    }
-
-     /**
-     * Send broadcast of new file so files appear over MTP
-     */
-    private void broadcastNewFile(Uri nativeUri) {
-        Intent intent = new Intent(Intent.ACTION_MEDIA_SCANNER_SCAN_FILE, nativeUri);
-        context.sendBroadcast(intent);
-    }
 
 	@Override
 	public long truncateFileAtURL(LocalFilesystemURL inputURL, long size) throws IOException {
