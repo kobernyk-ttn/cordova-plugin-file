@@ -61,6 +61,10 @@ iOS, since `6.0.2+ttn.5` (`src/ios`)
 - `remove`, `removeRecursively` and `moveTo` compare the normalized path with the filesystem root and
   answer `NO_MODIFICATION_ALLOWED_ERR` for the root itself, however it is written.
 - The `testFileExists` and `testDirectoryExists` actions are removed.
+- Since `6.0.2+ttn.6`: `requestAllPaths` reports only `dataDirectory` and `documentsDirectory`.
+  `cordova.file.tempDirectory`, `cacheDirectory`, `applicationDirectory`,
+  `applicationStorageDirectory` and `syncedDataDirectory` stay `null`, and `Library/Cloud` is no
+  longer created.
 
 The `osx`, `windows` and `browser` sources are untouched.
 
