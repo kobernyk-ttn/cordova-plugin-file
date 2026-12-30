@@ -114,7 +114,7 @@
         return NO;
     }
     NSInteger depth = 0;
-    for (NSString *component in [fullPath componentsSeparatedByString:@"/"]) {
+    for (NSString *component in [fullPath componentsSeparatedByCharactersInSet:[NSCharacterSet characterSetWithCharactersInString:@"/"]]) {
         if ([component isEqualToString:@".."]) {
             if (--depth < 0) {
                 return NO;
@@ -175,7 +175,7 @@
 {
     BOOL isAbsolutePath = [rawPath hasPrefix:@"/"];
     NSMutableArray *components = [NSMutableArray array];
-    for (NSString *component in [rawPath componentsSeparatedByString:@"/"]) {
+    for (NSString *component in [rawPath componentsSeparatedByCharactersInSet:[NSCharacterSet characterSetWithCharactersInString:@"/"]]) {
         if ([component isEqualToString:@".."]) {
             [components removeLastObject];
         } else if ([component length] > 0 && ![component isEqualToString:@"."]) {

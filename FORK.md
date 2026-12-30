@@ -65,6 +65,7 @@ iOS, since `6.0.2+ttn.5` (`src/ios`)
   `cordova.file.tempDirectory`, `cacheDirectory`, `applicationDirectory`,
   `applicationStorageDirectory` and `syncedDataDirectory` stay `null`, and `Library/Cloud` is no
   longer created.
+- Since `6.0.2+ttn.7`: the path check splits on every `/`, also one followed by a combining character.
 
 The `osx`, `windows` and `browser` sources are untouched.
 
