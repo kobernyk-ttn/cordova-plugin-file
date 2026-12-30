@@ -98,8 +98,21 @@
     return fullPath;
 }
 
+- (BOOL)containsNul:(NSString *)path
+{
+    return path != nil && [path rangeOfString:@"\0" options:NSLiteralSearch].location != NSNotFound;
+}
+
+- (BOOL)isRootPath:(NSString *)path
+{
+    return path != nil && [[self normalizePath:path] isEqualToString:[self normalizePath:self.fsRoot]];
+}
+
 - (BOOL)isWithinRoot:(NSString *)fullPath
 {
+    if ([self containsNul:fullPath]) {
+        return NO;
+    }
     NSInteger depth = 0;
     for (NSString *component in [fullPath componentsSeparatedByString:@"/"]) {
         if ([component isEqualToString:@".."]) {
@@ -207,8 +220,7 @@
         // this will not exist for calls directly to getFile but will have been set by getDirectory before calling this method
         bDirRequest = [(NSNumber*)[options valueForKey:@"getDir"] boolValue];
     }
-    // see if the requested path has invalid characters - should we be checking for  more than just ":"?
-    if ([requestedPath rangeOfString:@":"].location != NSNotFound) {
+    if ([requestedPath rangeOfString:@":"].location != NSNotFound || [self containsNul:requestedPath] || [self containsNul:baseURI.fullPath]) {
         errorCode = ENCODING_ERR;
     } else {
         // Build new fullPath for the requested resource.
@@ -222,15 +234,15 @@
         NSFileManager* fileMgr = [[NSFileManager alloc] init];
         BOOL bIsDir;
         BOOL bExists = [fileMgr fileExistsAtPath:[self filesystemPathForURL:requestedURL] isDirectory:&bIsDir];
-        if (bExists && (create == NO) && (bIsDir == !bDirRequest)) {
+        if (bExists && (create == YES) && (exclusive == YES)) {
+            // file/dir already exists and exclusive and create are both true - return PATH_EXISTS_ERR
+            errorCode = PATH_EXISTS_ERR;
+        } else if (bExists && (bIsDir == !bDirRequest)) {
             // path exists and is not of requested type  - return TYPE_MISMATCH_ERR
             errorCode = TYPE_MISMATCH_ERR;
         } else if (!bExists && (create == NO)) {
             // path does not exist and create is false - return NOT_FOUND_ERR
             errorCode = NOT_FOUND_ERR;
-        } else if (bExists && (create == YES) && (exclusive == YES)) {
-            // file/dir already exists and exclusive and create are both true - return PATH_EXISTS_ERR
-            errorCode = PATH_EXISTS_ERR;
         } else {
             // if bExists and create == YES - just return data
             // if bExists and create == NO  - just return data
@@ -365,6 +377,9 @@
 - (CDVPluginResult *)removeFileAtURL:(CDVFilesystemURL *)localURI
 {
     NSString *fileSystemPath = [self filesystemPathForURL:localURI];
+    if ([self isRootPath:fileSystemPath]) {
+        return [CDVPluginResult resultWithStatus:CDVCommandStatus_IO_EXCEPTION messageAsInt:NO_MODIFICATION_ALLOWED_ERR];
+    }
 
     NSFileManager* fileMgr = [[NSFileManager alloc] init];
     BOOL bIsDir = NO;
@@ -384,6 +399,9 @@
     NSString *fileSystemPath = [self filesystemPathForURL:localURI];
     if (!fileSystemPath) {
         return [CDVPluginResult resultWithStatus:CDVCommandStatus_IO_EXCEPTION messageAsInt:NOT_FOUND_ERR];
+    }
+    if ([self isRootPath:fileSystemPath]) {
+        return [CDVPluginResult resultWithStatus:CDVCommandStatus_IO_EXCEPTION messageAsInt:NO_MODIFICATION_ALLOWED_ERR];
     }
     return [self doRemove:fileSystemPath];
 }
@@ -558,6 +576,8 @@
         if (!bSrcExists) {
             // the source does not exist
             errCode = NOT_FOUND_ERR;
+        } else if (!bCopy && ([(CDVLocalFilesystem *)srcFs isRootPath:srcFullPath] || [self isRootPath:newFileSystemPath])) {
+            errCode = NO_MODIFICATION_ALLOWED_ERR;
         } else if ([newFileSystemPath isEqualToString:srcFullPath]) {
             // source and destination can not be the same
             errCode = INVALID_MODIFICATION_ERR;

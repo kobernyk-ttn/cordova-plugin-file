@@ -50,20 +50,34 @@ iOS (`src/ios/CDVLocalFilesystem.m`)
   lexical and does not resolve symbolic links.
 - The new name in copy / move is checked too; `setMetadata` and `removeRecursively` handle `nil`.
 
+iOS, since `6.0.2+ttn.5` (`src/ios`)
+
+- A path or a new name that contains a NUL character is refused before it is resolved.
+- The `temporary` filesystem (the whole `tmp` directory) and the `assets-library` filesystem are not
+  registered; the `assets-library` class and the AssetsLibrary framework are removed from the plugin. `requestFileSystem` finds the filesystem by name: `TEMPORARY` answers `NOT_FOUND_ERR`,
+  `PERSISTENT` works as before, any other type answers `NOT_FOUND_ERR`.
+- `getFile` ignores a `getDir` flag from the page. `getFile` and `getDirectory` answer
+  `TYPE_MISMATCH_ERR` when the entry exists with the other type, also with `create: true`.
+- `remove`, `removeRecursively` and `moveTo` compare the normalized path with the filesystem root and
+  answer `NO_MODIFICATION_ALLOWED_ERR` for the root itself, however it is written.
+- The `testFileExists` and `testDirectoryExists` actions are removed.
+
 The `osx`, `windows` and `browser` sources are untouched.
 
 ## How a refusal looks
 
 - Android: `IllegalArgumentException`, which `FileUtils` turns into `MalformedURLException`, reaching
   JavaScript as `ENCODING_ERR` (5). `remapUri` already catches it and returns `null`.
-- iOS: `nil`, reported as `NOT_FOUND_ERR` (1) by most actions. `truncate` keeps upstream behaviour for
+- iOS: `nil`, reported as `NOT_FOUND_ERR` (1) by most actions; `getFile`, `getDirectory`, `copyTo` and
+  `moveTo` report a NUL as `ENCODING_ERR` (5). `truncate` keeps upstream behaviour for
   a missing file: it changes nothing and reports 0.
 
 ## Limits
 
 - Containment is only as narrow as the configured roots. On iOS the plugin registers `root` (`/`) and
   `library` by default unless the app sets `iosExtraFilesystems`.
-- `testFileExists` / `testDirectoryExists` take raw paths and are unchanged; they only report existence.
+- On Android `testFileExists` / `testDirectoryExists` take raw paths and are unchanged; they only report
+  existence.
 - On Android, listing a directory that holds a symbolic link pointing outside the root fails with
   `ENCODING_ERR`.
 - Android: write, read, resolve and opening a written file were checked on an emulator (API 37) in a

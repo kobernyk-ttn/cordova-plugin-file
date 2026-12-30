@@ -20,7 +20,6 @@
 #import <Cordova/CDV.h>
 #import "CDVFile.h"
 #import "CDVLocalFilesystem.h"
-#import "CDVAssetLibraryFilesystem.h"
 #import <objc/message.h>
 
 static NSString* toBase64(NSData* data) {
@@ -89,8 +88,6 @@ NSString* const kCDVFilesystemURLPrefix = @"cdvfile";
         if (pathComponents != nil && pathComponents.count > 1) {
             return [pathComponents objectAtIndex:1];
         }
-    } else if ([[uri scheme] isEqualToString:kCDVAssetsLibraryScheme]) {
-        return @"assets-library";
     }
     return nil;
 }
@@ -114,8 +111,6 @@ NSString* const kCDVFilesystemURLPrefix = @"cdvfile";
             return @"";
         }
         return [path substringFromIndex:slashRange.location];
-    } else if ([[uri scheme] isEqualToString:kCDVAssetsLibraryScheme]) {
-        return [[uri absoluteString] substringFromIndex:[kCDVAssetsLibraryScheme length]+2];
     }
     return nil;
 }
@@ -336,14 +331,6 @@ NSString* const kCDVFilesystemURLPrefix = @"cdvfile";
     }
 
     NSError *error;
-    if ([[NSFileManager defaultManager] createDirectoryAtPath:self.appTempPath
-                                  withIntermediateDirectories:YES
-                                                   attributes:nil
-                                                        error:&error]) {
-        [self registerFilesystem:[[CDVLocalFilesystem alloc] initWithName:@"temporary" root:self.appTempPath]];
-    } else {
-        NSLog(@"Unable to create temporary directory: %@", error);
-    }
     if ([location isEqualToString:@"library"]) {
         if ([[NSFileManager defaultManager] createDirectoryAtPath:self.appLibraryPath
                                       withIntermediateDirectories:YES
@@ -366,7 +353,6 @@ NSString* const kCDVFilesystemURLPrefix = @"cdvfile";
         NSAssert(false,
             @"File plugin configuration error: Please set iosPersistentFileLocation in config.xml to one of \"library\" (for new applications) or \"compatibility\" (for compatibility with previous versions)");
     }
-    [self registerFilesystem:[[CDVAssetLibraryFilesystem alloc] initWithName:@"assets-library"]];
 
     [self registerExtraFileSystems:[self getExtraFileSystemsPreference:self.viewController]
                   fromAvailableSet:[self getAvailableFileSystems]];
@@ -447,8 +433,14 @@ NSString* const kCDVFilesystemURLPrefix = @"cdvfile";
 
     int type = [strType intValue];
     CDVPluginResult* result = nil;
+    NSObject<CDVFileSystem> *rootFs = nil;
+    if (type == 0) {
+        rootFs = [self fileSystemByName:kW3FileTemporary];
+    } else if (type == 1) {
+        rootFs = [self fileSystemByName:kW3FilePersistent];
+    }
 
-    if (type >= self.fileSystems.count) {
+    if (rootFs == nil) {
         result = [CDVPluginResult resultWithStatus:CDVCommandStatus_ERROR messageAsInt:NOT_FOUND_ERR];
         NSLog(@"No filesystem of type requested");
     } else {
@@ -459,17 +451,11 @@ NSString* const kCDVFilesystemURLPrefix = @"cdvfile";
         if (pNumAvail && ([pNumAvail unsignedLongLongValue] < size)) {
             result = [CDVPluginResult resultWithStatus:CDVCommandStatus_IO_EXCEPTION messageAsInt:QUOTA_EXCEEDED_ERR];
         } else {
-            NSObject<CDVFileSystem> *rootFs = [self.fileSystems objectAtIndex:type];
-            if (rootFs == nil) {
-                result = [CDVPluginResult resultWithStatus:CDVCommandStatus_ERROR messageAsInt:NOT_FOUND_ERR];
-                NSLog(@"No filesystem of type requested");
-            } else {
-                NSMutableDictionary* fileSystem = [NSMutableDictionary dictionaryWithCapacity:2];
-                [fileSystem setObject:rootFs.name forKey:@"name"];
-                NSDictionary* dirEntry = [self makeEntryForPath:fullPath fileSystemName:rootFs.name isDirectory:YES];
-                [fileSystem setObject:dirEntry forKey:@"root"];
-                result = [CDVPluginResult resultWithStatus:CDVCommandStatus_OK messageAsDictionary:fileSystem];
-            }
+            NSMutableDictionary* fileSystem = [NSMutableDictionary dictionaryWithCapacity:2];
+            [fileSystem setObject:rootFs.name forKey:@"name"];
+            NSDictionary* dirEntry = [self makeEntryForPath:fullPath fileSystemName:rootFs.name isDirectory:YES];
+            [fileSystem setObject:dirEntry forKey:@"root"];
+            result = [CDVPluginResult resultWithStatus:CDVCommandStatus_OK messageAsDictionary:fileSystem];
         }
     }
     [self.commandDelegate sendPluginResult:result callbackId:command.callbackId];
@@ -608,31 +594,7 @@ NSString* const kCDVFilesystemURLPrefix = @"cdvfile";
  */
 - (void)getDirectory:(CDVInvokedUrlCommand*)command
 {
-    NSMutableArray* arguments = [NSMutableArray arrayWithArray:command.arguments];
-    NSMutableDictionary* options = nil;
-
-    if ([arguments count] >= 3) {
-        options = [command argumentAtIndex:2 withDefault:nil];
-    }
-    // add getDir to options and call getFile()
-    if (options != nil) {
-        options = [NSMutableDictionary dictionaryWithDictionary:options];
-    } else {
-        options = [NSMutableDictionary dictionaryWithCapacity:1];
-    }
-    [options setObject:[NSNumber numberWithInt:1] forKey:@"getDir"];
-    if ([arguments count] >= 3) {
-        [arguments replaceObjectAtIndex:2 withObject:options];
-    } else {
-        [arguments addObject:options];
-    }
-    CDVInvokedUrlCommand* subCommand =
-        [[CDVInvokedUrlCommand alloc] initWithArguments:arguments
-                                             callbackId:command.callbackId
-                                              className:command.className
-                                             methodName:command.methodName];
-
-    [self getFile:subCommand];
+    [self getEntry:command isDirectory:YES];
 }
 
 /* Part of DirectoryEntry interface,  creates or returns the specified file
@@ -650,10 +612,17 @@ NSString* const kCDVFilesystemURLPrefix = @"cdvfile";
  */
 - (void)getFile:(CDVInvokedUrlCommand*)command
 {
+    [self getEntry:command isDirectory:NO];
+}
+
+- (void)getEntry:(CDVInvokedUrlCommand*)command isDirectory:(BOOL)isDirectory
+{
     NSString* baseURIstr = [command argumentAtIndex:0];
     CDVFilesystemURL* baseURI = [self fileSystemURLforArg:baseURIstr];
     NSString* requestedPath = [command argumentAtIndex:1];
-    NSDictionary* options = [command argumentAtIndex:2 withDefault:nil];
+    NSDictionary* requestedOptions = [command argumentAtIndex:2 withDefault:nil andClass:[NSDictionary class]];
+    NSMutableDictionary* options = [NSMutableDictionary dictionaryWithDictionary:requestedOptions];
+    options[@"getDir"] = @(isDirectory);
 
     NSObject<CDVFileSystem> *fs = [self filesystemForURL:baseURI];
     CDVPluginResult* result = [fs getFileForURL:baseURI requestedPath:requestedPath options:options];
@@ -789,7 +758,7 @@ NSString* const kCDVFilesystemURLPrefix = @"cdvfile";
 
     // optional argument; use last component from srcFullPath if new name not provided
     NSString* newName = ([arguments count] > 2) ? [command argumentAtIndex:2] : [srcURL.url lastPathComponent];
-    if ([newName rangeOfString:@":"].location != NSNotFound) {
+    if ([newName rangeOfString:@":"].location != NSNotFound || [newName rangeOfString:@"\0" options:NSLiteralSearch].location != NSNotFound) {
         // invalid chars in new name
         result = [CDVPluginResult resultWithStatus:CDVCommandStatus_IO_EXCEPTION messageAsInt:ENCODING_ERR];
         [self.commandDelegate sendPluginResult:result callbackId:command.callbackId];
@@ -1038,37 +1007,6 @@ NSString* const kCDVFilesystemURLPrefix = @"cdvfile";
 }
 
 #pragma mark Undocumented Filesystem API
-
-- (void)testFileExists:(CDVInvokedUrlCommand*)command
-{
-    // arguments
-    NSString* argPath = [command argumentAtIndex:0];
-
-    // Get the file manager
-    NSFileManager* fMgr = [NSFileManager defaultManager];
-    NSString* appFile = argPath; // [ self getFullPath: argPath];
-
-    BOOL bExists = [fMgr fileExistsAtPath:appFile];
-    CDVPluginResult* result = [CDVPluginResult resultWithStatus:CDVCommandStatus_OK messageAsInt:(bExists ? 1 : 0)];
-
-    [self.commandDelegate sendPluginResult:result callbackId:command.callbackId];
-}
-
-- (void)testDirectoryExists:(CDVInvokedUrlCommand*)command
-{
-    // arguments
-    NSString* argPath = [command argumentAtIndex:0];
-
-    // Get the file manager
-    NSFileManager* fMgr = [[NSFileManager alloc] init];
-    NSString* appFile = argPath; // [self getFullPath: argPath];
-    BOOL bIsDir = NO;
-    BOOL bExists = [fMgr fileExistsAtPath:appFile isDirectory:&bIsDir];
-
-    CDVPluginResult* result = [CDVPluginResult resultWithStatus:CDVCommandStatus_OK messageAsInt:((bExists && bIsDir) ? 1 : 0)];
-
-    [self.commandDelegate sendPluginResult:result callbackId:command.callbackId];
-}
 
 // Returns number of bytes available via callback
 - (void)getFreeDiskSpace:(CDVInvokedUrlCommand*)command
